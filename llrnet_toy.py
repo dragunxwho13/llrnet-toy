@@ -134,6 +134,44 @@ def evaluate(net, impaired, snrs, n=300_000):
     return out
 
 
+def make_post_image(results, path="llrnet_toy_result.png"):
+    """Square-ish 4:5 chart for LinkedIn. All numbers on it come from this run."""
+    BG, PANEL, GRAY, GREEN, WHITE = "#0b0f14", "#141b24", "#9aa7b6", "#76b900", "#f0f4f8"
+    plt.rcParams["font.family"] = ["Inter", "DejaVu Sans"]
+    fig = plt.figure(figsize=(10.8, 13.5), facecolor=BG)
+    fig.text(0.06, 0.945, "Textbook receiver vs a tiny neural net", color=WHITE, fontsize=33, fontweight="bold", va="top")
+    fig.text(0.06, 0.905, "16-QAM bit errors vs signal strength. NumPy on a laptop CPU, no GPU.", color=GRAY, fontsize=17, va="top")
+    rows_a, rows_b = results["A. Clean AWGN"], results["B. AWGN + I/Q imbalance"]
+    panels = [(rows_a, "Clean noise-only channel: a tie", [0.075, 0.545, 0.88, 0.30]),
+              (rows_b, "Add a radio impairment (I/Q imbalance): the textbook method stalls", [0.075, 0.13, 0.88, 0.30])]
+    for k, (rows, title, pos) in enumerate(panels):
+        ax = fig.add_axes(pos, facecolor=PANEL)
+        s = np.array([r[0] for r in rows]); c = np.array([max(r[1], 1e-6) for r in rows]); n = np.array([max(r[2], 1e-6) for r in rows])
+        ax.semilogy(s, c, "o-", color=GRAY, lw=3.5, ms=9, label="Textbook max-log demapper")
+        ax.semilogy(s, n, "s-", color=GREEN, lw=3.5, ms=9, label="Small neural net")
+        ax.set_ylim(5e-7, 0.5); ax.set_xlim(3.5, 20.6)
+        ax.set_title(title, color=WHITE, fontsize=19, fontweight="bold", loc="left", pad=14)
+        ax.set_xlabel("Signal-to-noise ratio (dB)", color=GRAY, fontsize=15)
+        ax.set_ylabel("Bit error rate", color=GRAY, fontsize=15)
+        ax.tick_params(colors=GRAY, labelsize=13)
+        for sp in ax.spines.values(): sp.set_color("#2a3441")
+        ax.grid(True, which="both", color="#26303c", lw=0.7)
+        if k == 0:
+            ax.legend(loc="upper right", facecolor=PANEL, edgecolor="#2a3441", labelcolor=WHITE, fontsize=14)
+        else:
+            i = int(np.argmin(np.abs(s - 16)))
+            cc, nn = max(rows[i][1], 1e-12), max(rows[i][2], 1e-12)
+            ax.annotate("", xy=(s[i], nn * 1.25), xytext=(s[i], cc / 1.25),
+                        arrowprops=dict(arrowstyle="<->", color=GREEN, lw=3))
+            ax.text(s[i] + 0.35, np.sqrt(cc * nn), f"{cc / nn:.0f}x fewer errors\nat {int(s[i])} dB", color=GREEN,
+                    fontsize=22, fontweight="bold", va="center")
+            ax.text(20.5, 0.07, f"textbook: {cc:.1%} of bits wrong at {int(s[i])} dB", color=GRAY, fontsize=14, ha="right", va="bottom")
+            ax.text(s[i] - 0.3, nn / 1.9, f"neural net: {nn:.2%}", color=GREEN, fontsize=14, ha="right", va="top")
+    fig.text(0.06, 0.055, "Not NVIDIA pyAerial: my CPU re-creation of the LLRNet idea. This is a stress test:\n"
+             "a real receiver would estimate and correct the imbalance first.", color=GRAY, fontsize=14, va="top", linespacing=1.5)
+    fig.savefig(path, dpi=100, facecolor=BG)
+
+
 if __name__ == "__main__":
     t0 = time.time()
     snrs = list(range(4, 21, 2))
@@ -143,15 +181,7 @@ if __name__ == "__main__":
         net = train_net(impaired)
         results[name] = evaluate(net, impaired, snrs)
 
-    fig, axes = plt.subplots(1, 2, figsize=(11, 4.4), sharey=True)
-    for ax, (name, rows) in zip(axes, results.items()):
-        s = [r[0] for r in rows]
-        ax.semilogy(s, [max(r[1], 1e-6) for r in rows], "o-", label="Classical max-log demapper")
-        ax.semilogy(s, [max(r[2], 1e-6) for r in rows], "s-", label="Small neural net")
-        ax.set_title(name); ax.set_xlabel("SNR (dB)"); ax.grid(True, which="both", alpha=0.3)
-    axes[0].set_ylabel("Bit error rate"); axes[0].legend()
-    fig.suptitle("16-QAM soft demapping on a laptop CPU (NumPy toy, not pyAerial)")
-    fig.tight_layout(); fig.savefig("llrnet_toy_result.png", dpi=160)
+    make_post_image(results)
 
     print("\n=== BER results (your numbers will differ slightly) ===")
     for name, rows in results.items():
